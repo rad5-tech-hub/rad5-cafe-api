@@ -95,7 +95,7 @@ export interface Order {
   paymentMethod?: 'wallet' | 'cash';
   source?: 'web' | 'mobile';
   enteredBy?: string;
-  reconciliationStatus?: 'none' | 'limbo' | 'reconciled';
+  reconciliationStatus?: 'none' | 'limbo' | 'reconciled' | 'shelved';
   reconciledBy?: string;
   reconciledAt?: admin.firestore.Timestamp;
   reconciledByName?: string;
@@ -106,6 +106,9 @@ export interface Order {
   cancelledBy?: string;
   cancelledAt?: admin.firestore.Timestamp;
   cancelReason?: string;
+  shelvedBy?: string;
+  shelvedAt?: admin.firestore.Timestamp;
+  shelveReason?: string;
   createdAt: admin.firestore.Timestamp;
 }
 

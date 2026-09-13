@@ -801,6 +801,104 @@ export class OrderService {
     return result;
   }
 
+  /**
+   * Sets a limbo order aside without touching inventory or its order status —
+   * unlike deleteLimboOrder, this is meant to be reversible via unshelveOrder.
+   */
+  async shelveLimboOrder(orderId: string, adminUserId: string, reason: string): Promise<Order> {
+    const orderRef = db.collection(ORDERS_COLLECTION).doc(orderId);
+
+    return await db.runTransaction(async (transaction) => {
+      const orderDoc = await transaction.get(orderRef);
+      if (!orderDoc.exists) throw new Error('Order not found');
+      const order = { id: orderDoc.id, ...orderDoc.data() } as Order;
+
+      if (order.reconciliationStatus !== 'limbo') {
+        throw new Error('Only limbo orders can be shelved');
+      }
+
+      const adminUserRef = db.collection(USERS_COLLECTION).doc(adminUserId);
+      const adminUserDoc = await transaction.get(adminUserRef);
+      const adminName = adminUserDoc.exists ? (adminUserDoc.data()?.fullName || 'Unknown Admin') : 'Unknown Admin';
+
+      transaction.update(orderRef, {
+        reconciliationStatus: 'shelved',
+        shelvedBy: adminName,
+        shelvedAt: Timestamp.now(),
+        shelveReason: reason,
+      });
+
+      return { ...order, reconciliationStatus: 'shelved' as const, shelvedBy: adminName, shelveReason: reason };
+    });
+  }
+
+  /** Returns a shelved order to limbo, clearing the shelve record. */
+  async unshelveOrder(orderId: string, _adminUserId: string): Promise<Order> {
+    const orderRef = db.collection(ORDERS_COLLECTION).doc(orderId);
+
+    return await db.runTransaction(async (transaction) => {
+      const orderDoc = await transaction.get(orderRef);
+      if (!orderDoc.exists) throw new Error('Order not found');
+      const order = { id: orderDoc.id, ...orderDoc.data() } as Order;
+
+      if (order.reconciliationStatus !== 'shelved') {
+        throw new Error('Order is not shelved');
+      }
+
+      transaction.update(orderRef, {
+        reconciliationStatus: 'limbo',
+        shelvedBy: FieldValue.delete(),
+        shelvedAt: FieldValue.delete(),
+        shelveReason: FieldValue.delete(),
+      });
+
+      return { ...order, reconciliationStatus: 'limbo' as const, shelvedBy: undefined, shelveReason: undefined };
+    });
+  }
+
+  async getShelvedOrders(page: number = 1, limit: number = 20): Promise<{ orders: Order[]; total: number }> {
+    const query = db.collection(ORDERS_COLLECTION)
+      .where('reconciliationStatus', '==', 'shelved')
+      .orderBy('shelvedAt', 'desc');
+
+    const countSnapshot = await query.count().get();
+    const total = countSnapshot.data().count;
+
+    const snapshot = await query.offset((page - 1) * limit).limit(limit).get();
+    const orders = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Order));
+
+    const userIds = new Set<string>();
+    orders.forEach(order => {
+      if (order.enteredBy) userIds.add(order.enteredBy);
+      else if (order.userId) userIds.add(order.userId);
+    });
+
+    const userMap: Record<string, { email: string; fullName: string }> = {};
+    if (userIds.size > 0) {
+      const userRefs = Array.from(userIds).map(id => db.collection(USERS_COLLECTION).doc(id));
+      const userDocs = await db.getAll(...userRefs);
+      userDocs.forEach(doc => {
+        if (doc.exists) {
+          const data = doc.data() as { email: string; fullName: string };
+          userMap[doc.id] = { email: data.email, fullName: data.fullName || data.email.split('@')[0] };
+        }
+      });
+    }
+
+    const enhancedOrders = orders.map(order => {
+      let resolvedUserName = order.userName;
+      if (order.enteredBy && userMap[order.enteredBy]) {
+        resolvedUserName = userMap[order.enteredBy].fullName;
+      } else if (!order.userName && order.userId && userMap[order.userId]) {
+        resolvedUserName = userMap[order.userId].fullName;
+      }
+
+      return { ...order, userName: resolvedUserName };
+    });
+
+    return { orders: enhancedOrders, total };
+  }
+
   async getUserProductFrequencies(userId: string): Promise<Record<string, number>> {
     const snapshot = await db.collection(ORDERS_COLLECTION)
       .where('userId', '==', userId)

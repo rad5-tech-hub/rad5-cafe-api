@@ -482,6 +482,53 @@ router.delete('/orders/:orderId', authenticate, requireAdmin, requirePermission(
   }
 });
 
+router.get('/orders/shelved', authenticate, requireAdmin, requirePermission('cash_orders'), async (req: Request, res: Response) => {
+  try {
+    const page = num(req.query.page, 1);
+    const limit = num(req.query.limit, 20);
+    const result = await orderService.getShelvedOrders(page, limit);
+    res.json({ success: true, orders: result.orders, total: result.total, page, limit, totalPages: Math.ceil(result.total / limit) });
+  } catch (error: any) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+});
+
+router.post('/orders/:orderId/shelve', authenticate, requireAdmin, requirePermission('cash_orders'), async (req: Request, res: Response) => {
+  try {
+    const { reason, pin } = req.body;
+    if (!reason) {
+      res.status(400).json({ success: false, message: 'Reason is required' });
+      return;
+    }
+    if (!pin) {
+      res.status(400).json({ success: false, message: 'Admin PIN is required' });
+      return;
+    }
+
+    await verifyAdminPin(req.user!.userId, pin);
+
+    const result = await orderService.shelveLimboOrder(req.params.orderId as string, req.user!.userId, reason);
+
+    logAudit(req.user!.userId, 'shelve_cash_order', 'orders', req.params.orderId as string, { reason, receiptNumber: result.receiptNumber }, req);
+
+    res.json({ success: true, message: 'Order shelved', data: result });
+  } catch (error: any) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+});
+
+router.post('/orders/:orderId/unshelve', authenticate, requireAdmin, requirePermission('cash_orders'), async (req: Request, res: Response) => {
+  try {
+    const result = await orderService.unshelveOrder(req.params.orderId as string, req.user!.userId);
+
+    logAudit(req.user!.userId, 'unshelve_cash_order', 'orders', req.params.orderId as string, { receiptNumber: result.receiptNumber }, req);
+
+    res.json({ success: true, message: 'Order returned to limbo', data: result });
+  } catch (error: any) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+});
+
 router.get('/pin-change-requests', authenticate, requireAdmin, requirePermission('pin_changes'), async (req: Request, res: Response) => {
   try {
     const status = req.query.status as string | undefined;
