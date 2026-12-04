@@ -1,6 +1,14 @@
 import admin from 'firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { env } from './env.js';
+import {
+  LEGACY_WORKSPACE_ID,
+  WORKSPACE_CONFIG_COLLECTION,
+  WORKSPACE_CONFIG_DOC,
+  isValidWorkspaceId,
+  registerLiveWorkspaceResolver,
+  resolveCollectionName,
+} from './workspace.js';
 
 function getServiceAccount(): admin.ServiceAccount {
   if (env.firebase.serviceAccountJson) {
@@ -39,7 +47,24 @@ const dbId = env.firebase.databaseId;
 const dbInstance = dbId === '(default)' ? admin.firestore(app) : getFirestore(app, dbId);
 dbInstance.settings({ ignoreUndefinedProperties: true });
 
-export const db = dbInstance;
+registerLiveWorkspaceResolver(async () => {
+  const doc = await dbInstance
+    .collection(WORKSPACE_CONFIG_COLLECTION)
+    .doc(WORKSPACE_CONFIG_DOC)
+    .get();
+  const activeId = doc.exists ? (doc.data()?.activeWorkspaceId as string | undefined) : undefined;
+  return isValidWorkspaceId(activeId) ? activeId : LEGACY_WORKSPACE_ID;
+});
+
+export const db = new Proxy(dbInstance, {
+  get(target, prop, receiver) {
+    if (prop === 'collection') {
+      return (collectionPath: string) => target.collection(resolveCollectionName(collectionPath));
+    }
+    const value = Reflect.get(target, prop, receiver);
+    return typeof value === 'function' ? value.bind(target) : value;
+  },
+});
 export const auth = admin.auth(app);
 export const storage = admin.storage(app);
 export const FieldValue = admin.firestore.FieldValue;

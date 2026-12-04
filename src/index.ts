@@ -26,8 +26,10 @@ import searchRoutes from './routes/search.js';
 import paymentsRoutes from './routes/payments.js';
 import adminDashboardRoutes from './routes/adminDashboard.js';
 import versionRoutes from './routes/version.js';
+import workspaceRoutes from './routes/workspaces.js';
 import * as Sentry from "@sentry/node";
 import { errorHandler } from './middleware/error.js';
+import { workspaceMiddleware } from './config/workspace.js';
 
 const app = express();
 
@@ -48,6 +50,7 @@ app.use(morgan('dev'));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
+app.use(workspaceMiddleware);
 
 const generalLimiter = rateLimit({
   windowMs: env.rateLimit.windowMs,
@@ -107,6 +110,7 @@ app.use('/api/search', searchRoutes);
 app.use('/api/payments', paymentsRoutes);
 app.use('/api/admin-dashboard', adminDashboardRoutes);
 app.use('/api/version', versionRoutes);
+app.use('/api/workspaces', workspaceRoutes);
 
 app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
   customCss: '.swagger-ui .topbar { display: none }',

@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
 import { auth, db, Timestamp } from "../config/firebase.js";
+import { getLiveWorkspaceId, setActiveWorkspace } from "../config/workspace.js";
 import { env } from "../config/env.js";
 import { User, JwtPayload } from "../types/index.js";
 import { getNextId } from "../utils/id-generator.js";
@@ -124,6 +125,9 @@ export async function authenticate(
         walletId: user.walletId,
         permissions: user.permissions,
       };
+      if (user.role !== "admin") {
+        setActiveWorkspace(await getLiveWorkspaceId());
+      }
       next();
       return;
     } catch (jwtError) {
@@ -150,6 +154,9 @@ export async function authenticate(
         role: roleFromClaims,
         walletId: created.walletId,
       };
+      if (roleFromClaims !== "admin") {
+        setActiveWorkspace(await getLiveWorkspaceId());
+      }
       next();
       return;
     }
@@ -177,6 +184,9 @@ export async function authenticate(
       walletId: user.walletId,
       permissions: user.permissions,
     };
+    if (roleFromClaims !== "admin") {
+      setActiveWorkspace(await getLiveWorkspaceId());
+    }
     next();
   } catch (error: any) {
     if (error.code === "auth/id-token-expired") {
